@@ -2,39 +2,39 @@ import 'package:intl/intl.dart';
 import '../constants/app_strings.dart';
 
 class DateHelper {
-  /// يُحوّل weekday من Dart (1=إثنين..6=سبت..7=أحد)
-  /// إلى index في أسبوعنا الذي يبدأ من السبت
-  /// 0=سبت، 1=أحد، 2=إثنين، 3=ثلاثاء، 4=أربعاء، 5=خميس، 6=جمعة
+  /// يحوّل weekday من Dart:
+  /// 1=الاثنين ... 6=السبت ... 7=الأحد
+  ///
+  /// إلى index يبدأ من السبت:
+  /// 0=السبت، 1=الأحد، 2=الاثنين ... 6=الجمعة
   static int weekDayIndex(DateTime date) {
-    return switch (date.weekday) {
-      6 => 0, // السبت
-      7 => 1, // الأحد
-      1 => 2, // الاثنين
-      2 => 3, // الثلاثاء
-      3 => 4, // الأربعاء
-      4 => 5, // الخميس
-      5 => 6, // الجمعة
-      _ => 0,
-    };
+    return date.weekday % 7;
   }
 
-  /// يُرجع تاريخ السبت الأخير (بداية الأسبوع الحالي)
+  /// يرجع بداية الأسبوع الحالي (السبت)
   static DateTime getWeekStart(DateTime date) {
-    final daysFromSat = weekDayIndex(date);
-    final sat = date.subtract(Duration(days: daysFromSat));
-    return DateTime(sat.year, sat.month, sat.day);
+    final normalized = DateTime(date.year, date.month, date.day);
+    final daysFromSaturday = weekDayIndex(normalized);
+    return normalized.subtract(Duration(days: daysFromSaturday));
   }
 
-  /// يُرجع قائمة بأيام الأسبوع الحالي من السبت إلى الجمعة
+  /// يرجع أيام الأسبوع الحالي من السبت إلى الجمعة
   static List<DateTime> getWeekDays(DateTime date) {
-    final saturday = getWeekStart(date);
-    return List.generate(7, (i) => saturday.add(Duration(days: i)));
+    final weekStart = getWeekStart(date);
+
+    return List.generate(
+      7,
+          (index) => weekStart.add(Duration(days: index)),
+    );
   }
 
+  /// مثال:
+  /// الخميس، 30 أبريل 2026
   static String formatDate(DateTime date) {
-    final day = AppStrings.days[weekDayIndex(date)];
-    final month = AppStrings.months[date.month - 1];
-    return '$day، ${date.day} $month ${date.year}';
+    final dayName = AppStrings.days[weekDayIndex(date)];
+    final monthName = AppStrings.months[date.month - 1];
+
+    return '$dayName، ${date.day} $monthName ${date.year}';
   }
 
   static String formatTime(DateTime time) {
@@ -44,16 +44,23 @@ class DateHelper {
   static String formatDuration(Duration duration) {
     final h = duration.inHours;
     final m = duration.inMinutes.remainder(60);
+
     if (h == 0) return '${m}د';
+    if (m == 0) return '${h}س';
+
     return '${h}س ${m}د';
   }
 
   static String formatHours(double hours) {
     final h = hours.floor();
     final m = ((hours - h) * 60).round();
+
     return '${h}:${m.toString().padLeft(2, '0')}';
   }
 
-  static bool isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static bool isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year &&
+        a.month == b.month &&
+        a.day == b.day;
+  }
 }
