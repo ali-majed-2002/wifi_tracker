@@ -7,87 +7,76 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../firebase_options.dart';
 import '../../../features/tracking/data/repositories/tracking_repository_impl.dart';
-import 'wifi_tracking_service.dart';
+import '../../../features/tracking/domain/repositories/tracking_repository.dart';
 
+final _bgService = FlutterBackgroundService();
+
+/// تهيئة الـ Service — يُستدعى مرة واحدة في main()
 Future<void> initBackgroundService() async {
-  final service = FlutterBackgroundService();
-
-  await service.configure(
+  await _bgService.configure(
     androidConfiguration: AndroidConfiguration(
       onStart: onBackgroundStart,
-      autoStart: true,
+      autoStart: false,        // ✅ لا يبدأ تلقائياً
       isForegroundMode: true,
       notificationChannelId: 'wifi_tracker_channel',
-      initialNotificationTitle: 'WiFi Tracker',
+      initialNotificationTitle: 'TimeSync',
       initialNotificationContent: 'جارٍ مراقبة شبكة العمل...',
       foregroundServiceNotificationId: 888,
     ),
     iosConfiguration: IosConfiguration(
-      autoStart: true,
+      autoStart: false,
       onForeground: onBackgroundStart,
     ),
   );
+}
 
-  await service.startService();
+/// يبدأ الـ Service — يُستدعى عند فتح التطبيق
+Future<void> startBackgroundService() async {
+  final isRunning = await _bgService.isRunning();
+  if (!isRunning) {
+    await _bgService.startService();
+  }
+}
+
+/// يوقف الـ Service — يُستدعى عند إغلاق التطبيق
+Future<void> stopBackgroundService() async {
+  final isRunning = await _bgService.isRunning();
+  if (isRunning) {
+    _bgService.invoke('stop');
+  }
 }
 
 @pragma('vm:entry-point')
 void onBackgroundStart(ServiceInstance service) async {
-  // DartPluginRegistrant فقط — بدون WidgetsFlutterBinding
   DartPluginRegistrant.ensureInitialized();
 
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (e) {
-    // ممكن تكون متهيأة مسبقاً — مش مشكلة
-    print('Firebase init: $e');
-  }
+  } catch (_) {}
 
   final prefs = await SharedPreferences.getInstance();
   final userId = prefs.getString('userId');
   final workSsid = prefs.getString('work_ssid');
 
-  if (service is AndroidServiceInstance) {
-    service.setForegroundNotificationInfo(
-      title: 'WiFi Tracker',
-      content: workSsid != null
-          ? 'في انتظار الاتصال بـ $workSsid'
-          : 'جارٍ مراقبة الشبكة...',
-    );
-  }
-
-  // إذا ما في بيانات بعد، استنى لحد ما تتحفظ
   if (userId == null || workSsid == null) {
-    Timer.periodic(const Duration(minutes: 1), (_) async {
-      final p = await SharedPreferences.getInstance();
-      final uid = p.getString('userId');
-      final ssid = p.getString('work_ssid');
-      if (uid != null && ssid != null) {
-        _startTracking(service, uid, ssid);
-      }
-    });
+    service.stopSelf();
     return;
   }
 
-  _startTracking(service, userId, workSsid);
+  _startBackgroundTracking(service, userId, workSsid);
 }
 
-void _startTracking(
+void _startBackgroundTracking(
     ServiceInstance service,
     String userId,
     String workSsid,
     ) {
-  // notifications = null عشان AwesomeNotifications بيسبب crash بالخلفية
-  final tracker = WifiTrackingService(
-    repository: TrackingRepositoryImpl(),
-    notifications: null,
-  );
+  final TrackingRepository repository = TrackingRepositoryImpl();
+  String? activeSessionId;
+  bool isTracking = false;
 
-  tracker.initialize(userId, workSsid, userId);
-
-  // تحديث الـ foreground notification كل دقيقتين
   Timer.periodic(const Duration(minutes: 2), (_) async {
     final ssid = await NetworkInfo().getWifiName();
     final cleaned = ssid?.replaceAll('"', '').trim();
@@ -96,17 +85,35 @@ void _startTracking(
 
     if (service is AndroidServiceInstance) {
       service.setForegroundNotificationInfo(
-        title: 'WiFi Tracker',
+        title: 'TimeSync',
         content: isOnWork
             ? '✅ متصل بـ $workSsid — جارٍ التتبع'
             : '⏸ في انتظار الاتصال بـ $workSsid',
       );
     }
+
+    if (isOnWork && !isTracking) {
+      final existing = await repository.getActiveSession(userId);
+      if (existing == null) {
+        final session = await repository.startSession(
+            userId, workSsid, 'bg_$userId');
+        activeSessionId = session.id;
+      } else {
+        activeSessionId = existing.id;
+      }
+      isTracking = true;
+    } else if (!isOnWork && isTracking && activeSessionId != null) {
+      await repository.stopSession(activeSessionId!);
+      activeSessionId = null;
+      isTracking = false;
+    }
   });
 
-  // استمع لأمر الإيقاف
-  service.on('stop').listen((_) {
-    tracker.dispose();
+  // ✅ استمع لأمر الإيقاف
+  service.on('stop').listen((_) async {
+    if (activeSessionId != null) {
+      await repository.stopSession(activeSessionId!);
+    }
     service.stopSelf();
   });
 }
