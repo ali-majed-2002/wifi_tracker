@@ -49,5 +49,6 @@ final weekChartDataProvider = Provider<Map<int, double>>((ref) {
 
 /// أيام الأسبوع الحالي من السبت إلى الجمعة
 final currentWeekDaysProvider = Provider<List<DateTime>>((ref) {
+
   return DateHelper.getWeekDays(DateTime.now());
 });
