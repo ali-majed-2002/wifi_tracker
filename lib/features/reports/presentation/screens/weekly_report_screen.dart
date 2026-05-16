@@ -16,7 +16,11 @@ class WeeklyReportScreen extends ConsumerWidget {
     final chartData = ref.watch(weekChartDataProvider);
     final sessions = ref.watch(weekSessionsProvider).value ?? [];
 
-    final avgHours = sessions.isNotEmpty ? weekHours / 7 : 0.0;
+    final workedDays =
+        chartData.values.where((h) => h > 0).length;
+
+    final avgHours =
+    workedDays > 0 ? weekHours / workedDays : 0.0;
     final score = ((weekHours / 40) * 100).clamp(0, 100).round();
 
     return Scaffold(

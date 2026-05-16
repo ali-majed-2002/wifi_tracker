@@ -8,9 +8,19 @@ class DateHelper {
   /// إلى index يبدأ من السبت:
   /// 0=السبت، 1=الأحد، 2=الاثنين ... 6=الجمعة
   static int weekDayIndex(DateTime date) {
-    return date.weekday % 7;
-  }
+    final localDate = date.toLocal();
 
+    return switch (localDate.weekday) {
+      DateTime.saturday  => 0,
+      DateTime.sunday    => 1,
+      DateTime.monday    => 2,
+      DateTime.tuesday   => 3,
+      DateTime.wednesday => 4,
+      DateTime.thursday  => 5,
+      DateTime.friday    => 6,
+      _ => 0,
+    };
+  }
   /// يرجع بداية الأسبوع الحالي (السبت)
   static DateTime getWeekStart(DateTime date) {
     final normalized = DateTime(date.year, date.month, date.day);
